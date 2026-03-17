@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KS B 1503 STUD BOLT 계산기</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase Configuration
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'ks-stud-bolt-app';
+
+        window.db = db;
+        window.appId = appId;
+        window.auth = auth;
+        window.onSnapshot = onSnapshot;
+        window.collection = collection;
+        window.addDoc = addDoc;
+        window.deleteDoc = deleteDoc;
+        window.doc = doc;
+
+        const initAuth = async () => {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (err) {
+                console.error("Auth failed", err);
+            }
+        };
+        initAuth();
+
+        onAuthStateChanged(auth, (user) => {
+            if (user && typeof window.loadHistory === 'function') {
+                window.loadHistory();
+            }
+        });
+    </script>
+    <style>
+        body { background-color: #f8fafc; font-family: 'Pretendard', sans-serif; }
+        .card { background: white; border-radius: 16px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        .btn-primary { background-color: #0d9488; color: white; transition: all 0.2s; }
+        .btn-primary:hover { background-color: #0f766e; }
+        .loader { border: 3px solid #f3f3f3; border-radius: 50%; border-top: 3px solid #0d9488; width: 20px; height: 20px; animation: spin 1s linear infinite; display: none; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .basis-item { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #e2e8f0; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto">
+        <header class="mb-8 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="text-center md:text-left">
+                <h1 class="text-3xl font-black text-slate-900 tracking-tight text-teal-600 uppercase">KS STUD BOLT SELECTOR</h1>
+                <p class="text-slate-500 font-medium">KS B 1503 규격 기반 스터드 볼트 계산기 (ASME 방식 여유산 적용)</p>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="shareLink()" class="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6a3 3 0 100-2.684m0 2.684l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>
+                    링크 공유
+                </button>
+                <button onclick="saveToCloud()" class="btn-primary flex items-center gap-2 px-6 py-2 rounded-lg text-sm font-bold shadow-lg shadow-teal-100">
+                    <span id="saveLabel">클라우드 저장</span>
+                    <div id="saveLoader" class="loader"></div>
+                </button>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <!-- Settings -->
+            <div class="lg:col-span-1 space-y-6">
+                <div class="card p-6 border-l-4 border-teal-500">
+                    <h2 class="font-bold text-slate-800 mb-4 uppercase text-xs tracking-widest">Stud Bolt Setup</h2>
+                    <div class="space-y-4 text-sm">
+                        <div>
+                            <label class="font-semibold text-slate-600 mb-1 block">Rating (KS Pressure)</label>
+                            <select id="rating" onchange="updateSpecs()" class="w-full p-2.5 border rounded-lg outline-none focus:ring-2 focus:ring-teal-500">
+                                <option value="5K">KS 5K</option>
+                                <option value="10K" selected>KS 10K</option>
+                                <option value="20K">KS 20K</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="font-semibold text-slate-600 mb-1 block">Size (A)</label>
+                            <select id="size" onchange="updateSpecs()" class="w-full p-2.5 border rounded-lg outline-none focus:ring-2 focus:ring-teal-500">
+                                <option value="15">15A</option><option value="20">20A</option>
+                                <option value="25">25A</option><option value="32">32A</option>
+                                <option value="40">40A</option><option value="50" selected>50A</option>
+                                <option value="65">65A</option><option value="80">80A</option>
+                                <option value="100">100A</option><option value="125">125A</option>
+                                <option value="150">150A</option><option value="200">200A</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="font-semibold text-slate-600 mb-1 block">Gasket Thk (mm)</label>
+                            <select id="gasketType" onchange="calculate()" class="w-full p-2.5 border rounded-lg outline-none focus:ring-2 focus:ring-teal-500">
+                                <option value="1.5">1.5mm (비석면)</option>
+                                <option value="3.0" selected>3.0mm (테플론)</option>
+                                <option value="4.5">4.5mm (스파이럴)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="font-semibold text-slate-600 mb-1 block">Total Extra Threads (전체 산여유)</label>
+                            <div class="flex items-center gap-2">
+                                <input type="number" id="extraThreads" value="6" min="0" oninput="calculate()" class="w-full p-2.5 border rounded-lg outline-none focus:ring-2 focus:ring-teal-500">
+                                <span class="text-slate-400 whitespace-nowrap">Total</span>
+                            </div>
+                            <p class="text-[10px] text-slate-400 mt-1">* ASME 방식: 양쪽 합산 여유 산수 입력</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card p-5">
+                    <h2 class="font-bold text-slate-800 mb-4 text-xs uppercase tracking-widest">History</h2>
+                    <div id="historyList" class="space-y-2 max-h-80 overflow-y-auto pr-2 text-xs">
+                        <p class="text-slate-400 italic">내역 없음</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Display -->
+            <div class="lg:col-span-3 space-y-6">
+                <!-- Main Result -->
+                <div class="card p-8 bg-slate-900 text-white relative overflow-hidden">
+                    <div class="relative z-10 flex flex-col md:flex-row justify-between items-center gap-8">
+                        <div>
+                            <div class="flex items-center gap-2 mb-2">
+                                <span class="px-2 py-0.5 bg-teal-500 text-white text-[10px] font-bold rounded">STUD BOLT</span>
+                                <span class="text-teal-400 font-bold uppercase tracking-widest text-xs">Recommended Length</span>
+                            </div>
+                            <div class="flex items-baseline gap-2 mt-2">
+                                <span id="finalLengthMm" class="text-7xl font-black text-white">0</span>
+                                <span class="text-2xl font-bold text-slate-500">mm</span>
+                            </div>
+                            <p id="specSummary" class="text-slate-400 mt-4 font-mono text-sm italic"></p>
+                        </div>
+                        <div class="bg-white/5 p-6 rounded-2xl backdrop-blur-md border border-white/10 w-full md:w-64">
+                            <div class="space-y-3 text-sm">
+                                <div class="flex justify-between border-b border-white/5 pb-2">
+                                    <span class="text-slate-400">최소 필요:</span>
+                                    <span id="minReq" class="font-bold text-teal-300">0.00 mm</span>
+                                </div>
+                                <div class="flex justify-between border-b border-white/5 pb-2">
+                                    <span class="text-slate-400">볼트 규격:</span>
+                                    <span id="boltDiaMetric" class="font-bold text-white">-</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-slate-400">볼트 수량:</span>
+                                    <span id="boltQty" class="font-bold">0 EA</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="absolute -top-10 -right-10 w-64 h-64 bg-teal-600 rounded-full blur-[100px] opacity-20"></div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <!-- Basis -->
+                    <div class="card p-6">
+                        <h2 class="font-bold text-slate-800 mb-4 flex items-center gap-2 uppercase text-xs tracking-widest">
+                            산출 근거 (KS Basis)
+                        </h2>
+                        <div class="space-y-1 text-sm text-slate-600">
+                            <div class="basis-item">
+                                <span>플랜지 두께 (x2)</span>
+                                <span id="basisFlange" class="font-mono font-bold text-slate-900">-</span>
+                            </div>
+                            <div class="basis-item">
+                                <span>가스켓 두께</span>
+                                <span id="basisGasket" class="font-mono font-bold text-slate-900">-</span>
+                            </div>
+                            <div class="basis-item">
+                                <span>너트 높이 (x2)</span>
+                                <span id="basisNut" class="font-mono font-bold text-slate-900">-</span>
+                            </div>
+                            <div class="basis-item">
+                                <span>와셔 두께 (x2)</span>
+                                <span id="basisWasher" class="font-mono font-bold text-slate-900">-</span>
+                            </div>
+                            <div class="basis-item">
+                                <span>전체 여유치 (Extra Total)</span>
+                                <span id="basisExtra" class="font-mono font-bold text-slate-900">-</span>
+                            </div>
+                            <div class="pt-3 flex justify-between font-bold text-teal-600 border-t border-slate-200 mt-2 text-base">
+                                <span>최종 산출값 (Min)</span>
+                                <span id="basisTotal">-</span>
+                            </div>
+                        </div>
+                        <div class="mt-4 p-3 bg-slate-50 rounded-lg text-[11px] text-slate-500 leading-relaxed">
+                            <strong>안내:</strong> ASME 프로그램과 동일하게 입력한 산여유 수치를 <br>
+                            전체(Total) 여유값으로 계산에 합산합니다.
+                        </div>
+                    </div>
+
+                    <!-- Reference -->
+                    <div class="card p-6">
+                        <h2 class="font-bold text-slate-800 mb-4 uppercase text-xs tracking-widest">KS B 1503 Data</h2>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="p-4 bg-slate-50 rounded-xl">
+                                <span class="text-[10px] uppercase font-bold text-slate-400 block mb-1">Flange (T)</span>
+                                <div class="text-xl font-black text-slate-800"><span id="displayT">-</span> <small class="text-xs font-normal">mm</small></div>
+                            </div>
+                            <div class="p-4 bg-slate-50 rounded-xl">
+                                <span class="text-[10px] uppercase font-bold text-slate-400 block mb-1">Thread</span>
+                                <div class="text-xl font-black text-slate-800" id="displayDia">-</div>
+                            </div>
+                            <div class="p-4 bg-slate-50 rounded-xl">
+                                <span class="text-[10px] uppercase font-bold text-slate-400 block mb-1">Nut (H)</span>
+                                <div class="text-xl font-black text-slate-800"><span id="displayN">-</span> <small class="text-xs font-normal">mm</small></div>
+                            </div>
+                            <div class="p-4 bg-slate-50 rounded-xl">
+                                <span class="text-[10px] uppercase font-bold text-slate-400 block mb-1">Pitch (P)</span>
+                                <div class="text-xl font-black text-slate-800"><span id="displayP">-</span> <small class="text-xs font-normal">mm</small></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="fixed bottom-8 left-1/2 transform -translate-x-1/2 px-6 py-3 bg-slate-800 text-white rounded-full shadow-2xl text-sm font-medium transition-all opacity-0 translate-y-10 z-50 pointer-events-none"></div>
+
+    <script>
+        // KS B 1503 Standard Dimensions
+        const ksData = {
+            "5K": {
+                "15":  { t: 9, dia: "M10", n: 8, p: 1.5, w: 2.0, q: 4 },
+                "20":  { t: 10, dia: "M10", n: 8, p: 1.5, w: 2.0, q: 4 },
+                "25":  { t: 10, dia: "M10", n: 8, p: 1.5, w: 2.0, q: 4 },
+                "32":  { t: 12, dia: "M12", n: 10, p: 1.75, w: 2.5, q: 4 },
+                "40":  { t: 12, dia: "M12", n: 10, p: 1.75, w: 2.5, q: 4 },
+                "50":  { t: 12, dia: "M12", n: 10, p: 1.75, w: 2.5, q: 4 },
+                "65":  { t: 14, dia: "M12", n: 10, p: 1.75, w: 2.5, q: 4 },
+                "80":  { t: 14, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "100": { t: 14, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 8 },
+                "125": { t: 16, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 8 },
+                "150": { t: 18, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 8 },
+                "200": { t: 20, dia: "M20", n: 16, p: 2.5, w: 3.0, q: 8 }
+            },
+            "10K": {
+                "15":  { t: 12, dia: "M12", n: 10, p: 1.75, w: 2.5, q: 4 },
+                "20":  { t: 14, dia: "M12", n: 10, p: 1.75, w: 2.5, q: 4 },
+                "25":  { t: 14, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "32":  { t: 16, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "40":  { t: 16, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "50":  { t: 16, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "65":  { t: 18, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "80":  { t: 18, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 8 },
+                "100": { t: 18, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 8 },
+                "125": { t: 20, dia: "M20", n: 16, p: 2.5, w: 3.0, q: 8 },
+                "150": { t: 22, dia: "M20", n: 16, p: 2.5, w: 3.0, q: 8 },
+                "200": { t: 22, dia: "M20", n: 16, p: 2.5, w: 3.0, q: 12 }
+            },
+            "20K": {
+                "15":  { t: 14, dia: "M12", n: 10, p: 1.75, w: 2.5, q: 4 },
+                "20":  { t: 16, dia: "M12", n: 10, p: 1.75, w: 2.5, q: 4 },
+                "25":  { t: 16, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "32":  { t: 18, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "40":  { t: 18, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 4 },
+                "50":  { t: 18, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 8 },
+                "65":  { t: 22, dia: "M16", n: 13, p: 2.0, w: 3.0, q: 8 },
+                "80":  { t: 22, dia: "M20", n: 16, p: 2.5, w: 3.0, q: 8 },
+                "100": { t: 24, dia: "M20", n: 16, p: 2.5, w: 3.0, q: 8 },
+                "125": { t: 26, dia: "M22", n: 18, p: 2.5, w: 4.0, q: 8 },
+                "150": { t: 28, dia: "M22", n: 18, p: 2.5, w: 4.0, q: 12 },
+                "200": { t: 30, dia: "M22", n: 18, p: 2.5, w: 4.0, q: 12 }
+            }
+        };
+
+        function updateSpecs() {
+            const r = document.getElementById('rating').value;
+            const s = document.getElementById('size').value;
+            const spec = ksData[r][s];
+            if (spec) {
+                document.getElementById('displayT').innerText = spec.t;
+                document.getElementById('displayDia').innerText = spec.dia;
+                document.getElementById('displayN').innerText = spec.n;
+                document.getElementById('displayP').innerText = spec.p;
+                document.getElementById('boltQty').innerText = spec.q + " EA";
+                document.getElementById('boltDiaMetric').innerText = spec.dia;
+                calculate();
+            }
+        }
+
+        function calculate() {
+            const r = document.getElementById('rating').value;
+            const s = document.getElementById('size').value;
+            const spec = ksData[r][s];
+            const gThk = parseFloat(document.getElementById('gasketType').value);
+            // ASME 방식 적용: 입력받은 숫자를 '전체' 여유산으로 간주 (x2 하지 않음)
+            const totalExtraThreads = parseInt(document.getElementById('extraThreads').value) || 0;
+            if (!spec) return;
+
+            const fTotal = spec.t * 2;
+            const nutTotal = spec.n * 2;
+            const washerTotal = spec.w * 2;
+            const marginTotal = (spec.p * totalExtraThreads); // 양쪽 합계 개념
+
+            const minReq = fTotal + gThk + nutTotal + washerTotal + marginTotal;
+            const standard = Math.ceil(minReq / 5) * 5;
+
+            document.getElementById('finalLengthMm').innerText = standard;
+            document.getElementById('minReq').innerText = minReq.toFixed(2) + " mm";
+            document.getElementById('specSummary').innerText = `KS ${r} ${s}A / Stud Bolt / Gasket ${gThk}mm`;
+
+            document.getElementById('basisFlange').innerText = fTotal + " mm";
+            document.getElementById('basisGasket').innerText = gThk + " mm";
+            document.getElementById('basisNut').innerText = `${spec.n} x 2 = ${nutTotal} mm`;
+            document.getElementById('basisWasher').innerText = `${spec.w} x 2 = ${washerTotal} mm`;
+            document.getElementById('basisExtra').innerText = marginTotal.toFixed(2) + " mm";
+            document.getElementById('basisTotal').innerText = minReq.toFixed(2) + " mm";
+        }
+
+        async function saveToCloud() {
+            if (!window.auth?.currentUser) { showToast("인증 대기 중..."); return; }
+            const label = prompt("저장할 프로젝트 이름을 입력하세요:");
+            if (!label) return;
+
+            const loader = document.getElementById('saveLoader');
+            const labelEl = document.getElementById('saveLabel');
+            labelEl.style.display = 'none'; loader.style.display = 'block';
+
+            const data = {
+                label,
+                rating: document.getElementById('rating').value,
+                size: document.getElementById('size').value,
+                gasket: document.getElementById('gasketType').value,
+                extra: document.getElementById('extraThreads').value,
+                resultMm: document.getElementById('finalLengthMm').innerText,
+                timestamp: Date.now(),
+                type: 'KS_STUD'
+            };
+
+            try {
+                const path = `artifacts/${window.appId}/public/data/history`;
+                await window.addDoc(window.collection(window.db, ...path.split('/')), data);
+                showToast("저장되었습니다.");
+            } catch (e) {
+                showToast("오류 발생");
+            } finally {
+                labelEl.style.display = 'block'; loader.style.display = 'none';
+            }
+        }
+
+        function loadHistory() {
+            const path = `artifacts/${window.appId}/public/data/history`;
+            window.onSnapshot(window.collection(window.db, ...path.split('/')), (snap) => {
+                const list = document.getElementById('historyList');
+                list.innerHTML = "";
+                const items = snap.docs.map(d => ({id: d.id, ...d.data()}))
+                                .filter(i => i.type === 'KS_STUD')
+                                .sort((a,b) => b.timestamp - a.timestamp);
+
+                if(items.length === 0) {
+                    list.innerHTML = '<p class="text-slate-400 italic">내역 없음</p>';
+                    return;
+                }
+
+                items.forEach(item => {
+                    const d = document.createElement('div');
+                    d.className = "p-3 bg-slate-50 border border-slate-200 rounded-lg hover:border-teal-400 cursor-pointer transition relative group";
+                    d.onclick = () => {
+                        document.getElementById('rating').value = item.rating;
+                        document.getElementById('size').value = item.size;
+                        document.getElementById('gasketType').value = item.gasket;
+                        document.getElementById('extraThreads').value = item.extra;
+                        updateSpecs();
+                        showToast("불러오기 완료");
+                    };
+                    d.innerHTML = `
+                        <div class="font-bold text-slate-700 truncate pr-6">${item.label}</div>
+                        <div class="text-[10px] text-slate-500 uppercase">KS ${item.rating} ${item.size}A → ${item.resultMm}mm</div>
+                    `;
+                    list.appendChild(d);
+                });
+            });
+        }
+
+        function shareLink() {
+            const p = new URLSearchParams({
+                type: 'KS_STUD',
+                r: document.getElementById('rating').value,
+                s: document.getElementById('size').value,
+                g: document.getElementById('gasketType').value,
+                e: document.getElementById('extraThreads').value
+            });
+            const url = window.location.origin + window.location.pathname + '?' + p.toString();
+            const el = document.createElement('input');
+            el.value = url; document.body.appendChild(el); el.select();
+            document.execCommand('copy'); document.body.removeChild(el);
+            showToast("공유 주소 복사!");
+        }
+
+        function showToast(m) {
+            const t = document.getElementById('toast');
+            t.innerText = m;
+            t.classList.remove('opacity-0', 'translate-y-10');
+            t.classList.add('opacity-100', 'translate-y-0');
+            setTimeout(() => {
+                t.classList.add('opacity-0', 'translate-y-10');
+                t.classList.remove('opacity-100', 'translate-y-0');
+            }, 2500);
+        }
+
+        window.onload = () => {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('type') === 'KS_STUD') {
+                if(params.has('r')) document.getElementById('rating').value = params.get('r');
+                if(params.has('s')) document.getElementById('size').value = params.get('s');
+                if(params.has('g')) document.getElementById('gasketType').value = params.get('g');
+                if(params.has('e')) document.getElementById('extraThreads').value = params.get('e');
+            }
+            updateSpecs();
+        };
+
+        window.updateSpecs = updateSpecs;
+        window.calculate = calculate;
+        window.saveToCloud = saveToCloud;
+        window.shareLink = shareLink;
+        window.loadHistory = loadHistory;
+    </script>
+</body>
+</html>
